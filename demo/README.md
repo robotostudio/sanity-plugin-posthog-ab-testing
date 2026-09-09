@@ -1,36 +1,74 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Demo — reference implementation
 
-## Getting Started
+A working Next.js app that implements the **entire runtime contract** from the
+[root README](../README.md) — Prompts 1–5, already built and wired to a live
+PostHog experiment and a real Sanity dataset.
 
-First, run the development server:
+If you are following the root README's copy-paste prompts to build your own
+runtime, this is the answer key: every file the prompts tell you to create
+exists here, finished.
+
+| Prompt | Built here as |
+| --- | --- |
+| 1 — experiments API route | `app/api/posthog/experiments/route.ts` |
+| 2 — shared runtime foundations | `lib/ab-testing.ts` |
+| 3 — variant route + exposure tracker | `app/test/[variant]/[...slug]/page.tsx` |
+| 4 — the proxy | `proxy.ts` |
+| 5 — client bootstrap | `instrumentation-client.ts` |
+| Appendix A — devtools overlay | `components/ab-test-devtools.tsx` |
+
+## Setup
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.example .env.local   # then fill in real values — see the table below
+npm install
+npm run dev                  # http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Every variable in `.env.example` is required except `SANITY_STUDIO_ORIGINS`;
+the file documents where each value comes from. Roboto team members can pull
+the real values with [shelve](https://shelve.cloud) instead
+(`shelve pull` — see `shelve.json`) rather than filling them in by hand.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Without `.env.local` the app still boots, but `/api/posthog/experiments`
+returns a 500 (`POSTHOG_PERSONAL_API_KEY and POSTHOG_PROJECT_ID must be
+configured`) and no variant assignment happens.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## What to look at
 
-## Learn More
+| Route | What it shows |
+| --- | --- |
+| `/` | Variant assigned by PostHog. **Deliberately re-rolls a fresh identity on every load** (see below) |
+| `/a` | Always the white "A" control — rewrite to the control flag |
+| `/b` | Always the black "B" variant — a real Sanity page |
+| `/test/<base64url-flags>/<slug>` | The variant route the proxy rewrites to |
+| `/api/posthog/experiments` | The Studio-facing experiments proxy (Prompt 1) |
+| `/api/experiment-stats` | Live click/exposure counts behind the results panel |
 
-To learn more about Next.js, take a look at the following resources:
+The URL never changes for a visitor: `proxy.ts` **rewrites**, never redirects.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### One deliberate deviation from the root README
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+`proxy.ts` treats `/` as a "roulette": it forces a **fresh distinct id on every
+request** so a demo audience sees the assignment flip between reloads. Real
+implementations must not do this — it breaks sticky assignment. Every other
+path keeps the normal sticky behaviour. If you are copying `proxy.ts` as a
+starting point, drop the `isRoulette` branch.
 
-## Deploy on Vercel
+Because of it, `/` is the wrong route for showing a *specific* variant on
+purpose. Use `/a` and `/b`, which are deterministic.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Devtools overlay
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+In development only, a floating **A/B [variant]** button opens a panel showing
+the PostHog connection, distinct id, active experiment and bootstrapped flags,
+plus controls to override a flag, clear overrides, and reset identity. Note
+that a flag override cannot change the variant on `/`, because the roulette
+re-rolls the identity server-side on every request.
+
+## Notes
+
+- Analytics events are dropped by posthog-js when it detects an automated
+  browser, so headless E2E runs will not produce PostHog data.
+- `next dev` prints a workspace-root warning because this app has its own
+  lockfile inside the plugin repo. Harmless.

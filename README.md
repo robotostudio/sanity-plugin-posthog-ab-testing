@@ -4,6 +4,24 @@ Page-level A/B testing for Sanity Studio, driven by PostHog experiments. PostHog
 
 > **Unofficial.** This plugin is not _currently_ affiliated with or endorsed by PostHog or Sanity — it's built and maintained by [Roboto Studio](https://robotostudio.com). But we are looking to get this tool made official 🤖❤️🦔
 
+## 0. Try it first
+
+This repo ships a **working implementation** of everything below in
+[`demo/`](./demo) — a Next.js app wired to a live PostHog experiment and a real
+Sanity dataset. It is the finished version of Prompts 1-5, so you can run it,
+read it, and diff your own build against it instead of copy-pasting blind.
+
+```bash
+cd demo && cp .env.example .env.local   # fill in your PostHog + Sanity values
+npm install && npm run dev              # http://localhost:3000
+```
+
+`/a` and `/b` show the two variants deterministically. See
+[`demo/README.md`](./demo/README.md) for the file-by-file map of which prompt
+built what, and for the one deliberate demo-only deviation in its proxy.
+
+To work on the plugin's Studio UI instead, see [Development](#development).
+
 ## 1. What it is
 
 ```
@@ -317,6 +335,7 @@ A published A/B test document looks like this:
 - The **`control` variant key** — a PostHog convention (PostHog fixes the first variant's key as `control`). The runtime's control-page gate keys off it; the Studio warns (warning-level, never blocking) when no `control` variant is mapped.
 - The **target route is derived**, not stored: the control variant's referenced page slug *is* the route the test applies to. There is no `targetRoute` string to drift out of sync. Consequence: only routes backed by a referenced page document can be tested — which is exactly the page-level scope.
 - `enabled` defaults to `false` (tests go live deliberately), and the page reference has `disableNew: true` (variant pages should be authored properly, not created in a reference modal).
+- **At least 2 variants are required to publish** (`Rule.required().min(2)`), and duplicate `variantKey` values are rejected.
 
 ## 7. The runtime contract
 
