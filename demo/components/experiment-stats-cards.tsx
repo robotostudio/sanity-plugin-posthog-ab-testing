@@ -1,6 +1,6 @@
 'use client'
 
-import {useCallback, useEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useRef, useState, useSyncExternalStore} from 'react'
 
 import {DEMO_BUTTON_CLICK_EVENT, type DemoButtonClickDetail} from '@/lib/demo-button-click'
 import type {ExperimentStats, VariantStats} from '@/lib/experiment-stats'
@@ -62,16 +62,37 @@ function Row({label, value}: {label: string; value: string | number}) {
   )
 }
 
+/**
+ * Memoised on the raw stored string: useSyncExternalStore re-reads on every
+ * render and requires the same object back until the value really changes.
+ */
+let storedCache: {raw: string | null; value: StoredDeltas | null} = {
+  raw: null,
+  value: null,
+}
+
 function readStored(): StoredDeltas | null {
+  let raw: string | null = null
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as StoredDeltas
-    return parsed?.baseline && parsed?.deltas ? parsed : null
+    raw = localStorage.getItem(STORAGE_KEY)
   } catch {
     return null
   }
+  if (raw !== storedCache.raw) {
+    let value: StoredDeltas | null = null
+    try {
+      const parsed = raw ? (JSON.parse(raw) as StoredDeltas) : null
+      if (parsed?.baseline && parsed?.deltas) value = parsed
+    } catch {}
+    storedCache = {raw, value}
+  }
+  return storedCache.value
 }
+
+// Unreadable during SSR, so deltas appear only once the client renders.
+// Nothing mutates them externally, so the subscription is a no-op.
+const subscribeStored = () => () => {}
+const readServerStored = () => null
 
 function writeStored(baseline: ExperimentStats | null, deltas: Deltas) {
   try {
@@ -88,35 +109,39 @@ export function ExperimentStatsCards({
   currentVariant: 'white' | 'black' | null
 }) {
   const [serverStats, setServerStats] = useState(stats)
-  const [deltas, setDeltas] = useState<Deltas>(ZERO_DELTAS)
+  // Deltas persisted by a previous visit, read straight from the store during
+  // render; `live` takes over as soon as anything updates them this session.
+  const persisted = useSyncExternalStore(subscribeStored, readStored, readServerStored)
+  const [live, setLive] = useState<Deltas | null>(null)
+  const deltas = live ?? persisted?.deltas ?? ZERO_DELTAS
   // Server snapshot the current deltas were computed against.
   const baselineRef = useRef<ExperimentStats | null>(stats)
-  const deltasRef = useRef<Deltas>(ZERO_DELTAS)
-  deltasRef.current = deltas
 
   /** Fold a fresh server payload in: shrink deltas by the server's growth. */
   const absorb = useCallback((fresh: ExperimentStats) => {
     const base = baselineRef.current
-    const d = deltasRef.current
-    const next: Deltas = !base
-      ? d
-      : {
-          control: {
-            clicks: Math.max(0, base.control.clicks + d.control.clicks - fresh.control.clicks),
-            clickers: Math.max(
-              0,
-              base.control.clickers + d.control.clickers - fresh.control.clickers,
-            ),
-          },
-          blue: {
-            clicks: Math.max(0, base.blue.clicks + d.blue.clicks - fresh.blue.clicks),
-            clickers: Math.max(0, base.blue.clickers + d.blue.clickers - fresh.blue.clickers),
-          },
-        }
     baselineRef.current = fresh
-    writeStored(fresh, next)
+    setLive((current) => {
+      const d = current ?? readStored()?.deltas ?? ZERO_DELTAS
+      const next: Deltas = !base
+        ? d
+        : {
+            control: {
+              clicks: Math.max(0, base.control.clicks + d.control.clicks - fresh.control.clicks),
+              clickers: Math.max(
+                0,
+                base.control.clickers + d.control.clickers - fresh.control.clickers,
+              ),
+            },
+            blue: {
+              clicks: Math.max(0, base.blue.clicks + d.blue.clicks - fresh.blue.clicks),
+              clickers: Math.max(0, base.blue.clickers + d.blue.clickers - fresh.blue.clickers),
+            },
+          }
+      writeStored(fresh, next)
+      return next
+    })
     setServerStats(fresh)
-    setDeltas(next)
   }, [])
 
   const refetch = useCallback(async () => {
@@ -128,13 +153,11 @@ export function ExperimentStatsCards({
     } catch {}
   }, [absorb])
 
-  // Restore persisted deltas from a previous visit, then poll while visible.
+  // Deltas themselves are restored during render; the baseline they were
+  // computed against only matters once absorb() runs, so seed it here.
   useEffect(() => {
     const stored = readStored()
-    if (stored) {
-      baselineRef.current = stored.baseline
-      setDeltas(stored.deltas)
-    }
+    if (stored) baselineRef.current = stored.baseline
     refetch()
     const id = setInterval(() => {
       if (document.visibilityState === 'visible') refetch()
@@ -163,7 +186,8 @@ export function ExperimentStatsCards({
         firstClick = !localStorage.getItem('demo-has-clicked')
         if (firstClick) localStorage.setItem('demo-has-clicked', '1')
       } catch {}
-      setDeltas((d) => {
+      setLive((current) => {
+        const d = current ?? readStored()?.deltas ?? ZERO_DELTAS
         const next = {
           ...d,
           [key]: {

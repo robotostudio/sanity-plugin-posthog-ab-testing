@@ -1,6 +1,6 @@
 'use client'
 
-import {useEffect, useId, useState} from 'react'
+import {useEffect, useId, useSyncExternalStore} from 'react'
 
 /**
  * Page chrome mirroring the Roboto Studio proposals app (EdgeFrame + TopBar):
@@ -16,6 +16,42 @@ import {useEffect, useId, useState} from 'react'
 
 type ThemeMode = 'system' | 'light' | 'dark'
 
+const STORAGE_KEY = 'demo-theme'
+
+/**
+ * localStorage is unreadable during SSR, so the mode is an external store, not
+ * state copied in from an effect. Returns a primitive: a stable snapshot.
+ */
+function readMode(): ThemeMode {
+  let stored: string | null = null
+  try {
+    stored = localStorage.getItem(STORAGE_KEY)
+  } catch {}
+  return stored === 'light' || stored === 'dark' ? stored : 'system'
+}
+
+// Null until the client reads localStorage, matching the pre-hydration markup.
+const readServerMode = () => null
+
+const listeners = new Set<() => void>()
+
+function subscribeMode(onChange: () => void) {
+  listeners.add(onChange)
+  // Same-tab writes go through writeMode; `storage` covers other tabs.
+  window.addEventListener('storage', onChange)
+  return () => {
+    listeners.delete(onChange)
+    window.removeEventListener('storage', onChange)
+  }
+}
+
+function writeMode(next: ThemeMode) {
+  try {
+    localStorage.setItem(STORAGE_KEY, next)
+  } catch {}
+  for (const notify of listeners) notify()
+}
+
 function applyTheme(mode: ThemeMode) {
   const dark =
     mode === 'dark' ||
@@ -24,15 +60,7 @@ function applyTheme(mode: ThemeMode) {
 }
 
 function ThemeToggle() {
-  const [mode, setMode] = useState<ThemeMode | null>(null)
-
-  useEffect(() => {
-    let stored: string | null = null
-    try {
-      stored = localStorage.getItem('demo-theme')
-    } catch {}
-    setMode(stored === 'light' || stored === 'dark' ? stored : 'system')
-  }, [])
+  const mode = useSyncExternalStore(subscribeMode, readMode, readServerMode)
 
   // Follow OS changes live while in system mode.
   useEffect(() => {
@@ -44,10 +72,7 @@ function ThemeToggle() {
   }, [mode])
 
   const select = (next: ThemeMode) => {
-    setMode(next)
-    try {
-      localStorage.setItem('demo-theme', next)
-    } catch {}
+    writeMode(next)
     applyTheme(next)
   }
 

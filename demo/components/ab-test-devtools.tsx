@@ -1,7 +1,7 @@
 'use client'
 
 import posthog from 'posthog-js'
-import {useCallback, useEffect, useState} from 'react'
+import {useCallback, useState, useSyncExternalStore} from 'react'
 
 import {CONTROL_VARIANT_KEY, PH_BOOTSTRAP_COOKIE, getPostHogCookieName} from '@/lib/ab-testing'
 
@@ -21,6 +21,62 @@ function getCookie(name: string): string | null {
 function deleteCookie(name: string) {
   document.cookie = `${name}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`
 }
+
+const EMPTY_INFO: ABTestInfo = {
+  distinctId: null,
+  flags: {},
+  posthogLoaded: false,
+  activeTest: null,
+}
+
+/**
+ * Cookies and posthog-js are browser state React doesn't own — read as an
+ * external store, not copied into state from an effect. Memoised on the cookie
+ * string plus the loaded flag: useSyncExternalStore needs a stable snapshot.
+ */
+let infoCache: {key: string; value: ABTestInfo} | null = null
+
+function readInfo(): ABTestInfo {
+  const posthogLoaded = !!posthog.__loaded
+  const key = `${document.cookie}|${posthogLoaded}`
+  if (infoCache?.key === key) return infoCache.value
+
+  // Read distinct_id from PostHog's own cookie
+  let distinctId: string | null = null
+  const phCookie = getCookie(getPostHogCookieName())
+  if (phCookie) {
+    try {
+      distinctId = JSON.parse(decodeURIComponent(phCookie)).distinct_id
+    } catch {}
+  }
+
+  // Read bootstrapped flags from the proxy cookie
+  const bootstrapCookie = getCookie(PH_BOOTSTRAP_COOKIE)
+  const flags: Record<string, string> = {}
+  try {
+    if (bootstrapCookie) {
+      const parsed = JSON.parse(decodeURIComponent(bootstrapCookie))
+      for (const [key, value] of Object.entries(parsed.featureFlags ?? {})) {
+        if (typeof value === 'string') flags[key] = value
+      }
+    }
+  } catch {}
+
+  // Check for an active test from super properties
+  const superProps = posthogLoaded ? (posthog.persistence?.properties?.() ?? {}) : {}
+  const activeTest =
+    superProps.ab_test_flag && superProps.ab_variant
+      ? {flagKey: superProps.ab_test_flag, variant: superProps.ab_variant}
+      : null
+
+  const value: ABTestInfo = {distinctId, flags, posthogLoaded, activeTest}
+  infoCache = {key, value}
+  return value
+}
+
+// Nothing pushes cookie changes at us; the panel re-reads as it re-renders.
+const subscribeInfo = () => () => {}
+const readServerInfo = () => EMPTY_INFO
 
 const panel: React.CSSProperties = {
   background: '#1a1a2e',
@@ -67,46 +123,9 @@ const btn = (background: string): React.CSSProperties => ({
 
 export function ABTestDevtools() {
   const [isOpen, setIsOpen] = useState(false)
-  const [info, setInfo] = useState<ABTestInfo>({
-    distinctId: null,
-    flags: {},
-    posthogLoaded: false,
-    activeTest: null,
-  })
+  const info = useSyncExternalStore(subscribeInfo, readInfo, readServerInfo)
   const [overrideFlag, setOverrideFlag] = useState('')
   const [overrideVariant, setOverrideVariant] = useState('')
-
-  useEffect(() => {
-    // Read distinct_id from PostHog's own cookie
-    let distinctId: string | null = null
-    const phCookie = getCookie(getPostHogCookieName())
-    if (phCookie) {
-      try {
-        distinctId = JSON.parse(decodeURIComponent(phCookie)).distinct_id
-      } catch {}
-    }
-
-    // Read bootstrapped flags from the proxy cookie
-    const bootstrapCookie = getCookie(PH_BOOTSTRAP_COOKIE)
-    const flags: Record<string, string> = {}
-    try {
-      if (bootstrapCookie) {
-        const parsed = JSON.parse(decodeURIComponent(bootstrapCookie))
-        for (const [key, value] of Object.entries(parsed.featureFlags ?? {})) {
-          if (typeof value === 'string') flags[key] = value
-        }
-      }
-    } catch {}
-
-    // Check for an active test from super properties
-    const superProps = posthog.__loaded ? (posthog.persistence?.properties?.() ?? {}) : {}
-    const activeTest =
-      superProps.ab_test_flag && superProps.ab_variant
-        ? {flagKey: superProps.ab_test_flag, variant: superProps.ab_variant}
-        : null
-
-    setInfo({distinctId, flags, posthogLoaded: !!posthog.__loaded, activeTest})
-  }, [])
 
   const handleOverride = useCallback(() => {
     if (!overrideFlag || !overrideVariant || !posthog.__loaded) return
