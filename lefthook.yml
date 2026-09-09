@@ -11,7 +11,9 @@ pre-commit:
       run: npx oxfmt {staged_files}
       stage_fixed: true
     lint:
-      glob: '*.{ts,tsx}'
+      # Scoped to src/ to match `npm run lint`. demo/ and dev-studio/ have
+      # their own eslint config and have never been oxlint-clean.
+      glob: 'src/**/*.{ts,tsx}'
       run: npx oxlint {staged_files}
 
 commit-msg:
