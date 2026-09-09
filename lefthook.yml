@@ -3,6 +3,11 @@ pre-commit:
   commands:
     format:
       glob: '*.{ts,tsx,js,cjs,mjs,json}'
+      # Lockfiles match the json glob but oxfmt ignores them, so it exits
+      # non-zero on a lockfile-only commit and blocks it.
+      exclude:
+        - '**/package-lock.json'
+        - 'package-lock.json'
       run: npx oxfmt {staged_files}
       stage_fixed: true
     lint:
