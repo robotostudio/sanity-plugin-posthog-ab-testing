@@ -76,7 +76,7 @@ export interface PostHogAbTestingConfig {
   /**
    * i18n opt-in. When set (e.g. 'language'), the schema gains a hidden,
    * read-only string field of that name — compatible with
-   * @sanity/document-internationalization — and the README prompts add the
+   * \@sanity/document-internationalization — and the README prompts add the
    * `&& <languageField> == $language` GROQ filter line. Default: undefined
    * (no field, no filter; v1 is otherwise locale-unaware).
    */
