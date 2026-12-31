@@ -1,4 +1,3 @@
-// oxlint-disable no-restricted-imports -- React error boundaries require a class component
 import {Component, Suspense, type ReactNode} from 'react'
 
 interface ExperimentsBoundaryProps {

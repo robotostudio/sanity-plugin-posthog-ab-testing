@@ -14,7 +14,8 @@ import {
   type CardTone,
 } from '@sanity/ui'
 import {useCallback} from 'react'
-import {set, unset, useDocumentOperation, useFormValue, type StringInputProps} from 'sanity'
+import {set, unset, useFormValue, type StringInputProps} from 'sanity'
+import {useDocumentOperation} from 'sanity/_dangerously_use_private_internals_that_do_not_follow_semver/lazy'
 
 import {useExperimentList, useExperimentsContext} from '../experiments/context'
 import {buildAddMissingVariantsPatches, computeVariantSync} from '../experiments/sync'

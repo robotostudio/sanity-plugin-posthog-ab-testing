@@ -58,7 +58,7 @@ The visitor's URL never changes — the proxy **rewrites** (never redirects) req
 
 ## 3. Requirements
 
-- **Sanity Studio v5 or v6** (`sanity ^5 || ^6`), React `^19.2`, `styled-components ^6.1`. The package is ESM-only.
+- **Sanity Studio 6.27+ or v7** (`sanity ^6.27.0 || ^7.0.0`), React `^19.2.2`, `styled-components ^6.1.15`, Node.js 22.12+. The package is ESM-only.
 - **A PostHog project** with (or about to have) experiments, and a personal API key (`phx_…`) for the server route.
 - **The runtime prompts target Next.js App Router.** `proxy.ts` (Prompt 4) requires **Next.js 15.5+** (on 15.3–15.4 name it `middleware.ts`); `instrumentation-client.ts` (Prompt 5) requires **Next.js 15.3+**. The [runtime contract](#7-the-runtime-contract) is stated framework-agnostically — any stack that satisfies it works.
 - **Every page type you map variants to must carry a `slug` field** (`slug.current`) — the one structural assumption the runtime makes about your pages.
